@@ -1,0 +1,13 @@
+# Build output (node package.mjs & vite build)
+dist/
+dist-web/
+
+# Test & browser automation artifacts
+.playwright-cli/
+
+# Local OS metadata
+.DS_Store
+Thumbs.db
+
+# Local npm dependencies
+node_modules/

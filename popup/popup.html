@@ -1,0 +1,350 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>PromptOptimizer</title>
+  <link rel="stylesheet" href="../shared/theme.css">
+  <link rel="stylesheet" href="../shared/base.css">
+  <link rel="stylesheet" href="../shared/components.css">
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+
+  <div class="pc-lockup">
+    <img class="pc-lockup__logo" src="../assets/logo.png" alt="">
+    <span class="pc-lockup__word">yourlegalaid</span>
+  </div>
+
+  <header class="pc-appbar">
+    <div class="pc-brand">
+      <span class="pc-brand__mark" data-icon="wand" data-icon-size="15"></span>
+      <span class="pc-brand__name">PromptOptimizer</span>
+    </div>
+
+    <div class="pc-appbar__actions">
+      <div id="theme-toggle-slot"></div>
+      <button type="button" class="pc-icon-btn" id="library-toggle-btn"
+              aria-pressed="false" title="Saved prompts" aria-label="Saved prompts">
+        <span data-icon="bookmark"></span>
+      </button>
+      <button type="button" class="pc-icon-btn" id="history-toggle-btn"
+              aria-pressed="false" title="History" aria-label="History">
+        <span data-icon="clock"></span>
+      </button>
+      <button type="button" class="pc-icon-btn" id="options-btn"
+              title="Settings" aria-label="Settings">
+        <span data-icon="settings"></span>
+      </button>
+    </div>
+  </header>
+
+  <div class="view-bar" id="view-bar" hidden>
+    <div class="view-switch" role="group" aria-label="Editor view">
+      <button type="button" id="view-simple" aria-pressed="true">Simple</button>
+      <button type="button" id="view-advanced" aria-pressed="false">Advanced</button>
+    </div>
+    <button type="button" class="pc-linkbtn" id="view-engine" title="Choose your engine in Advanced"></button>
+  </div>
+
+  <main class="pc-main" id="main-view" hidden>
+    <nav class="pc-frameworkbar advanced-only" id="framework-bar" aria-label="Frameworks">
+      <div class="pc-segmented" id="framework-tabs" role="tablist" aria-label="Optimizer framework"></div>
+    </nav>
+
+    <div class="pc-connection" id="local-panel" hidden>
+      <span role="status" id="local-state"></span>
+      <select aria-label="FreeLLMAPI model" class="pc-input" id="local-model"></select>
+      <button type="button" class="pc-linkbtn" id="local-check">Retry</button>
+    </div>
+    <section class="pc-callout pc-callout--accent pc-setup" id="setup-card" hidden aria-labelledby="setup-title">
+      <span class="pc-callout__icon" data-icon="key" data-icon-size="15"></span>
+      <div class="pc-callout__body pc-setup__body">
+        <span class="pc-callout__title" id="setup-title">Connect an AI engine</span>
+        <span class="pc-callout__text" id="setup-text"></span>
+        <div class="pc-setup__row">
+          <div id="setup-provider-slot" class="pc-setup__provider"></div>
+          <input type="password" class="pc-input pc-input--mono" id="setup-key" placeholder="Paste API key"
+                 autocomplete="off" spellcheck="false" aria-label="API key">
+        </div>
+        <div class="pc-setup__row pc-setup__row--actions">
+          <a class="pc-setup__link" id="setup-key-link" href="#" target="_blank" rel="noopener">Get a key</a>
+          <button type="button" class="pc-btn pc-btn--ghost pc-btn--sm" id="setup-dismiss-btn">Use offline</button>
+          <button type="button" class="pc-btn pc-btn--primary pc-btn--sm" id="setup-save-btn">Test and save</button>
+        </div>
+      </div>
+    </section>
+
+    <div id="library-slot"></div>
+
+    <div class="pc-field">
+      <div class="pc-field__row">
+        <label class="pc-label" for="raw-prompt">Your draft</label>
+        <div class="pc-field__meta">
+          <button type="button" id="repo-button" class="pc-linkbtn" aria-haspopup="dialog">Code context</button>
+          <span class="pc-badge pc-badge--accent pc-badge--mono" id="target-badge" hidden></span>
+          <button type="button" class="pc-icon-btn pc-clear-btn" id="clear-draft-btn"
+                  title="Clear draft and result" aria-label="Clear draft and result" hidden>
+            <span data-icon="reset" data-icon-size="12"></span>
+          </button>
+          <span class="pc-meter" id="char-counter">0</span>
+        </div>
+      </div>
+      <textarea id="raw-prompt" class="pc-textarea" rows="4"
+                placeholder="What would you like the AI to do?"
+                spellcheck="false"></textarea>
+      <div class="pc-intent-bar" id="intent-bar" aria-live="polite" hidden></div>
+      <div class="pc-lint-bar" id="popup-lint-bar" role="status" aria-live="polite" hidden>
+        <span class="pc-lint-bar__text" id="popup-lint-summary"></span>
+        <button type="button" class="pc-btn pc-btn--ghost pc-btn--sm" id="popup-lint-fix-btn">Strip clutter</button>
+      </div>
+      <div class="pc-packs-bar" id="popup-packs-bar" hidden>
+        <span class="pc-packs-bar__label">@Packs</span>
+        <div class="pc-packs-bar__chips" id="popup-packs-chips" role="group" aria-label="Attach synced context packs"></div>
+        <button type="button" class="pc-linkbtn" id="popup-packs-manage" title="Manage synced @Context Packs in Settings">Manage</button>
+      </div>
+    </div>
+
+    <div class="pc-assist-row">
+      <button type="button" class="pc-btn pc-btn--ghost pc-btn--sm simple-only" data-run="shorten">Shorten</button>
+      <button type="button" class="pc-btn pc-btn--ghost pc-btn--sm simple-only" data-run="expand">Add detail</button>
+      <label class="pc-switch pc-context-toggle" title="Adds this tab's title and address to the request, so the rewrite can be specific to it">
+        <input type="checkbox" id="context-toggle">
+        <span class="pc-switch__track"><span class="pc-switch__thumb"></span></span>
+        <span class="pc-switch__label">Use page context</span>
+      </label>
+      <label class="pc-switch advanced-only" title="Add domain-specific verification checks when optimizing offline">
+        <input type="checkbox" id="deepen-toggle" checked>
+        <span class="pc-switch__track"><span class="pc-switch__thumb"></span></span>
+        <span class="pc-switch__label">Domain checks</span>
+      </label>
+      <button type="button" class="pc-btn pc-btn--ghost pc-btn--sm" id="fix-grammar">Fix grammar</button>
+      <button type="button" class="pc-btn pc-btn--ghost pc-btn--sm" id="ask-first-btn"
+              title="Answer up to three questions before the rewrite">
+        <span>Ask me first</span>
+      </button>
+    </div>
+
+    <details class="more-options" id="more-options">
+      <summary><span id="tools-summary">Profile, language &amp; workflows</span></summary>
+      <div class="tool-grid">
+        <label>Profile<select id="profile" class="pc-input"></select></label>
+        <label>Action<select id="task-action" class="pc-input"></select></label>
+        <label class="tool-wide" hidden>Workflow<select id="workflow" class="pc-input"></select></label>
+        <span class="tool-wide" id="workflow-steps" hidden></span>
+        <label class="tool-wide" hidden>Instructions<textarea id="instructions" class="pc-textarea" rows="2" maxlength="1000" placeholder="How should the prompt change?"></textarea></label>
+        <label class="tool-wide" hidden>Translate to<select id="language" class="pc-input"></select></label>
+        <a class="tool-wide" href="../options/options.html#sec-profiles" target="_blank" rel="noopener">Manage profiles and workflows</a>
+      </div>
+    </details>
+    <div id="estimate-slot"></div>
+    <div id="secret-slot"></div>
+    <div id="clarify-slot"></div>
+
+    <div class="pc-controls">
+      <div class="pc-controls__engine" id="engine-slot"></div>
+      <div id="variant-slot"></div>
+      <button type="button" id="optimize-btn" class="pc-btn pc-btn--primary pc-btn--md"
+              title="Optimize prompt (Ctrl+Enter)">
+        <span data-icon="wand" data-icon-size="14"></span>
+        <span>Optimize</span>
+      </button>
+    </div>
+
+
+    <div id="advanced-slot" class="advanced-only"></div>
+    <section class="pc-field pc-output" id="output-section" tabindex="-1" aria-label="Rewrite">
+      <div class="pc-field__row">
+        <span class="pc-label">Optimized prompt</span>
+        <span class="pc-badge pc-badge--mono" id="quality-chip" hidden></span>
+        <span class="pc-badge pc-badge--accent pc-badge--mono" id="engine-status-badge" hidden></span>
+      </div>
+
+      <div class="pc-callout pc-callout--warning" id="degraded-notice" hidden role="status">
+        <span class="pc-callout__icon" data-icon="alert" data-icon-size="15"></span>
+        <div class="pc-callout__body">
+          <span class="pc-callout__title" id="degraded-title">Optimized offline</span>
+          <span class="pc-callout__text" id="degraded-reason"></span>
+          <button type="button" class="pc-btn pc-btn--ghost pc-btn--sm pc-btn--danger-text"
+                  id="degraded-settings-btn">Open settings</button>
+        </div>
+      </div>
+
+      <div id="result-tabs-slot"></div>
+      <div class="pc-output__box">
+        <div class="pc-empty" id="result-placeholder" data-empty>
+          <span class="pc-empty__icon" data-icon="wand" data-icon-size="16"></span>
+          <span class="pc-empty__title">No output yet</span>
+          <span class="pc-empty__desc">Write a prompt above, then press Optimize.</span>
+        </div>
+        <div class="pc-loading-state" id="loading-state" hidden role="status" aria-live="polite">
+          <span class="pc-spinner"></span>
+          <span id="loading-label">Preparing optimization…</span>
+        </div>
+        <pre class="pc-output__text" id="result-text" aria-label="Editable result" role="textbox" aria-multiline="true" hidden></pre>
+      </div>
+
+      <button type="button" id="repo-result" class="pc-btn pc-btn--secondary pc-btn--sm" hidden>Review with files</button>
+      <div class="pc-variants" id="variant-chips" hidden></div>
+      <div id="result-actions-slot"></div>
+      <div class="pc-chips" id="tech-chips" hidden></div>
+    </section>
+
+    <div id="save-slot"></div>
+
+  <div class="pc-toggles">
+    <label class="pc-switch" title="Show Continue and reply suggestions. Model requests require approval in each chat.">
+      <input type="checkbox" role="switch" id="replies-toggle" disabled>
+      <span class="pc-switch__track"><span class="pc-switch__thumb"></span></span>Replies
+    </label>
+    <label class="pc-switch" title="Show the floating optimizer on supported sites. Replies work independently.">
+      <input type="checkbox" role="switch" id="widget-toggle" disabled>
+      <span class="pc-switch__track"><span class="pc-switch__thumb"></span></span>Floating button
+    </label>
+    <label class="pc-switch" title="Repair typing errors before optimizing from the floating button">
+      <input type="checkbox" role="switch" id="repair-toggle" disabled>
+      <span class="pc-switch__track"><span class="pc-switch__thumb"></span></span>Quick repair
+    </label>
+  </div>
+
+    <!-- Per-site opt-in. Hidden on pages the extension cannot run on. -->
+    <div class="pc-site" id="site-row" hidden>
+      <span class="pc-site__text" id="site-text"></span>
+      <button type="button" class="pc-btn pc-btn--ghost pc-btn--sm" id="site-toggle-btn" hidden></button>
+    </div>
+    <nav class="pc-shortcuts" aria-label="Saved prompts">
+      <button class="pc-linkbtn" id="open-history">History</button>
+      <button class="pc-linkbtn" id="open-favorites" title="Show prompts saved with the Favorite label">Favorites</button>
+      <button class="pc-linkbtn" id="open-library">Library</button>
+      <button class="pc-linkbtn" id="open-chains" title="Run synced multi-step prompt chains">Chains</button>
+    </nav>
+  </main>
+
+    <footer class="pc-statusbar" id="statusbar" hidden>
+      <span class="pc-statusbar__state">
+        <span class="pc-status-dot" id="status-dot"></span>
+        <span id="status-message" role="status">Ready</span>
+      </span>
+      <span class="pc-statusbar__right">
+        <button type="button" id="save-btn" class="pc-btn pc-btn--secondary pc-btn--sm">
+          <span data-icon="bookmark" data-icon-size="13"></span>
+          <span>Save</span>
+        </button>
+        <button type="button" id="copy-sdk-btn" class="pc-btn pc-btn--secondary pc-btn--sm" title="Copy 2026 SDK snippet for this prompt">
+          <span>SDK</span>
+        </button>
+        <button type="button" id="copy-btn" class="pc-btn pc-btn--secondary pc-btn--sm">
+          <span data-icon="copy" data-icon-size="13"></span>
+          <span>Copy</span>
+        </button>
+        <button type="button" id="insert-btn" class="pc-btn pc-btn--primary pc-btn--sm" hidden>
+          <span data-icon="insert" data-icon-size="13"></span>Insert into chat
+        </button>
+      </span>
+    </footer>
+
+  <!-- ── History ─────────────────────────────────────────────────── -->
+  <section class="pc-history" id="history-view" hidden>
+    <div class="pc-field__row pc-history__head">
+      <span class="pc-label">Recent optimizations</span>
+      <button type="button" id="clear-history-btn" class="pc-btn pc-btn--ghost pc-btn--sm pc-btn--danger-text">
+        Clear all
+      </button>
+    </div>
+    <div class="pc-history__list" id="history-list"></div>
+  </section>
+
+  <div class="pc-toast" id="toast" role="status" aria-live="polite"></div>
+
+  <dialog id="repo-dialog" aria-labelledby="repo-title">
+    <div class="pc-field__row">
+      <h3 id="repo-title">Code context</h3>
+      <button type="button" id="repo-close" class="pc-linkbtn">Close</button>
+    </div>
+    <div id="repo-picker" class="repo-stack">
+      <p>Optimize the task first, then copy it with selected files. File contents stay in this panel until you copy.</p>
+      <div id="repo-sources" class="repo-stack">
+        <input type="file" id="repo-folder" webkitdirectory multiple hidden>
+        <button type="button" id="repo-open" class="pc-btn pc-btn--secondary pc-btn--md">Choose a local folder</button>
+        <form id="repo-github" class="repo-stack">
+          <label class="pc-label" for="repo-name">Public GitHub repository</label>
+          <input id="repo-name" class="pc-input" required placeholder="owner/repository" autocomplete="off" spellcheck="false" maxlength="170">
+          <div class="repo-row">
+            <input id="repo-ref" class="pc-input" aria-label="Branch or commit" placeholder="Default branch" autocomplete="off" spellcheck="false" maxlength="255">
+            <button type="submit" id="repo-load" class="pc-btn pc-btn--secondary pc-btn--sm">Load files</button>
+          </div>
+        </form>
+      </div>
+      <div id="repo-workspace" class="repo-stack" hidden>
+        <div class="repo-row">
+          <strong id="repo-source"></strong>
+          <button type="button" id="repo-clear" class="pc-linkbtn">Remove all</button>
+        </div>
+        <div id="repo-selected" class="repo-stack"></div>
+        <input type="search" id="repo-search" aria-label="Filter paths" class="pc-input" placeholder="Filter files by path" autocomplete="off" spellcheck="false">
+        <span id="repo-count"></span>
+        <div id="repo-list"></div>
+        <div class="repo-row">
+          <label for="repo-budget">Token limit</label>
+          <select id="repo-budget" class="pc-input">
+            <option value="4000">4,000</option>
+            <option value="8000" selected>8,000</option>
+            <option value="16000">16,000</option>
+            <option value="32000">32,000</option>
+            <option value="64000">64,000</option>
+          </select>
+          <label><input type="checkbox" id="repo-patch"> Request a diff</label>
+        </div>
+        <div class="repo-row">
+          <select id="repo-task" aria-label="Coding task" class="pc-input">
+            <option value="review">Review code</option>
+            <option value="debug">Debug</option>
+            <option value="tests">Write tests</option>
+            <option value="explain">Explain code</option>
+          </select>
+          <button type="button" id="repo-add" class="pc-linkbtn">Add to draft</button>
+        </div>
+        <span id="repo-summary" role="status"></span>
+        <div class="repo-row">
+          <button type="button" id="repo-optimize" class="pc-btn pc-btn--secondary pc-btn--sm">Optimize for code</button>
+          <button type="button" id="repo-review" class="pc-btn pc-btn--primary pc-btn--sm">Preview</button>
+        </div>
+      </div>
+    </div>
+    <div id="repo-preview" class="repo-stack" hidden>
+      <p id="repo-description"></p>
+      <p>Check for sensitive information. Automatic redaction can miss secrets.</p>
+      <pre tabindex="0" id="repo-text" aria-label="Prompt with files"></pre>
+      <div class="repo-row">
+        <button type="button" id="repo-back" class="pc-linkbtn">Edit selection</button>
+        <button type="button" id="repo-copy" class="pc-btn pc-btn--primary pc-btn--sm">Copy with files</button>
+      </div>
+    </div>
+    <p id="repo-status" role="status"></p>
+  </dialog>
+
+  <dialog id="chains-dialog" aria-labelledby="chains-dialog-title">
+    <div class="pc-field__row">
+      <h3 id="chains-dialog-title">Prompt chains</h3>
+      <button type="button" id="chains-dialog-close" class="pc-linkbtn">Close</button>
+    </div>
+    <div class="repo-stack">
+      <div class="repo-row">
+        <select id="chains-dialog-select" class="pc-input" aria-label="Choose a prompt chain"></select>
+        <a class="pc-linkbtn" href="../options/options.html#sec-chains" target="_blank" rel="noopener">Manage</a>
+      </div>
+      <p id="chains-dialog-empty" hidden>No prompt chains yet. Create chains in Settings or sync them from the web workspace.</p>
+      <div id="chains-dialog-body" class="repo-stack" hidden>
+        <div id="chains-dialog-vars" class="repo-stack"></div>
+        <div id="chains-dialog-steps" class="repo-stack"></div>
+        <div class="repo-row">
+          <button type="button" id="chains-dialog-run-all" class="pc-btn pc-btn--primary pc-btn--sm">Run all steps</button>
+          <button type="button" id="chains-dialog-use-last" class="pc-btn pc-btn--secondary pc-btn--sm" disabled>Use last in optimizer</button>
+        </div>
+      </div>
+    </div>
+  </dialog>
+
+  <script type="module" src="popup.js"></script>
+</body>
+</html>

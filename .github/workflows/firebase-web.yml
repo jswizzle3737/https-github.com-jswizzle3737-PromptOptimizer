@@ -1,0 +1,46 @@
+name: Firebase rules and web companion
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  firebase-and-web:
+    name: Firebase rules lint and companion build
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js 26
+        uses: actions/setup-node@v7
+        with:
+          node-version: "26"
+
+      - name: Install dependencies and audit
+        run: |
+          if [ -f package-lock.json ]; then
+            npm ci
+          else
+            npm install --no-fund
+          fi
+          npm audit --audit-level=high
+
+      - name: Lint TypeScript and Firestore security rules
+        run: npm run lint
+
+      - name: Run unit tests, Firestore rules tests, and DOM contract checks
+        run: |
+          npm test
+          npm run test:rules
+          node check_dom_contract.js
+          node check_contrast.js
+
+      - name: Build Firebase bundle and web companion
+        run: npm run build

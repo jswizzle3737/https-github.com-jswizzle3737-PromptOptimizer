@@ -1,0 +1,205 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Unit tests, browser tests, and package
+    runs-on: ubuntu-24.04
+    outputs:
+      zip_name: ${{ steps.package_identity.outputs.zip_name }}
+      zip_sha256: ${{ steps.package_identity.outputs.zip_sha256 }}
+      artifact_name: ${{ steps.package_identity.outputs.artifact_name }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: System tools
+        run: |
+          missing=()
+          command -v zip >/dev/null || missing+=(zip)
+          command -v unzip >/dev/null || missing+=(unzip)
+          if ! ldconfig -p | grep -q 'libatomic\.so\.1'; then
+            missing+=(libatomic1)
+          fi
+          if [ "${#missing[@]}" -gt 0 ]; then
+            sudo apt-get update
+            sudo apt-get install -y "${missing[@]}"
+          fi
+
+      - name: Set up Node.js 26
+        uses: actions/setup-node@v7
+        with:
+          node-version: "26"
+
+      - name: Install dependencies and audit
+        run: |
+          if [ -f package-lock.json ]; then
+            npm ci
+          else
+            npm install --no-fund
+          fi
+          npm audit --audit-level=high
+
+      - name: Lint TypeScript and Firestore rules
+        run: npm run lint
+
+      - name: Unit tests
+        run: |
+          npm test
+          npm run test:rules
+
+      - name: DOM and contrast checks
+        run: |
+          node check_dom_contract.selftest.js
+          node check_dom_contract.js
+          node check_contrast.js
+
+      - name: Install Chrome for Testing
+        run: |
+          browser_url="$(curl --fail --silent --show-error --retry 3 \
+            https://googlechromelabs.github.io/chrome-for-testing/last-known-good-versions-with-downloads.json \
+            | node -e 'const {channels} = JSON.parse(require("node:fs").readFileSync(0, "utf8")); process.stdout.write(channels.Stable.downloads.chrome.find(entry => entry.platform === "linux64").url)')"
+          curl --fail --silent --show-error --retry 3 --location "$browser_url" --output "$RUNNER_TEMP/chrome-for-testing.zip"
+          unzip -q "$RUNNER_TEMP/chrome-for-testing.zip" -d "$RUNNER_TEMP"
+          printf 'BROWSER_PATH=%s\n' "$RUNNER_TEMP/chrome-linux64/chrome" >> "$GITHUB_ENV"
+
+      - name: Browser tests
+        run: node test_extension.js
+        timeout-minutes: 10
+
+      - name: Package the extension
+        run: node package.mjs
+
+      - name: Validate manifest and zip
+        run: |
+          node --input-type=module <<'EOF'
+          import { readFileSync } from 'node:fs';
+          import { spawnSync } from 'node:child_process';
+          import { assertIdenticalManifest } from './release-tools/manifest-integrity.mjs';
+
+          const raw = readFileSync('manifest.json');
+          let manifest;
+          try {
+            manifest = JSON.parse(raw.toString('utf8'));
+          } catch (err) {
+            console.error(`manifest.json is not valid JSON: ${err.message}`);
+            process.exit(1);
+          }
+
+          function fail(message) {
+            console.error(message);
+            process.exit(1);
+          }
+
+          if (!manifest || typeof manifest !== 'object' || Array.isArray(manifest)) {
+            fail('manifest.json must be a JSON object');
+          }
+          if (manifest.manifest_version !== 3) {
+            fail(`manifest_version must be 3, got ${manifest.manifest_version}`);
+          }
+          if (typeof manifest.name !== 'string' || manifest.name.trim() === '') {
+            fail('manifest name must be a non-empty string');
+          }
+          if (typeof manifest.version !== 'string' || !/^\d+\.\d+\.\d+$/.test(manifest.version)) {
+            fail(`manifest version must be MAJOR.MINOR.PATCH, got ${manifest.version}`);
+          }
+
+          const zip = `dist/promptoptimizer-${manifest.version}.zip`;
+          const tested = spawnSync('unzip', ['-t', zip], { encoding: 'utf8' });
+          if (tested.status !== 0) {
+            fail(tested.stderr || tested.stdout || `unzip -t failed for ${zip}`);
+          }
+          const packed = spawnSync('unzip', ['-p', zip, 'manifest.json']);
+          if (packed.status !== 0) {
+            fail(`${zip} does not contain manifest.json`);
+          }
+          let packedManifest;
+          try {
+            assertIdenticalManifest(raw, packed.stdout);
+            packedManifest = JSON.parse(packed.stdout.toString('utf8'));
+          } catch (err) {
+            fail(`packaged manifest.json is not valid JSON: ${err.message}`);
+          }
+          if (
+            packedManifest.manifest_version !== manifest.manifest_version ||
+            packedManifest.name !== manifest.name ||
+            packedManifest.minimum_chrome_version !== manifest.minimum_chrome_version ||
+            packedManifest.version !== manifest.version
+          ) {
+            fail('packaged manifest.json does not match the source manifest');
+          }
+          console.log(`manifest.json valid (MV3 ${manifest.name} ${manifest.version}); ${zip} ok`);
+          EOF
+
+      - name: Verify installed unpacked-extension upgrade
+        run: |
+          curl --fail --silent --show-error --retry 3 --location \
+            'https://github.com/jswizzle3737/PromptOptimizer/releases/download/v1.7.2/promptoptimizer-1.7.2.zip' \
+            --output "$RUNNER_TEMP/promptoptimizer-1.7.2.zip"
+          printf '%s  %s\n' 'cfd88244c752fbf9bd5162431c06f712bcf59036490012a82db68de01dbb126e' "$RUNNER_TEMP/promptoptimizer-1.7.2.zip" | sha256sum --check --strict
+          version="$(node -p 'require("./manifest.json").version')"
+          node test_upgrade.mjs "$RUNNER_TEMP/promptoptimizer-1.7.2.zip" "dist/promptoptimizer-$version.zip"
+          curl --fail --silent --show-error --retry 3 --location \
+            'https://github.com/jswizzle3737/PromptOptimizer/releases/download/v1.8.0/promptoptimizer-1.8.0.zip' \
+            --output "$RUNNER_TEMP/promptoptimizer-1.8.0.zip"
+          printf '%s  %s\n' '78c3bed31482dc37dd89d709953c34d9f18aff7db311f8a1eeb1fd508f1c2072' "$RUNNER_TEMP/promptoptimizer-1.8.0.zip" | sha256sum --check --strict
+          node test_upgrade.mjs "$RUNNER_TEMP/promptoptimizer-1.8.0.zip" "dist/promptoptimizer-$version.zip"
+          curl --fail --silent --show-error --retry 3 --location \
+            'https://raw.githubusercontent.com/jswizzle3737/PromptOptimizer/01059ceacf85d39c6736c9f0fe7e7892ec77b36d/promptoptimizer-1.16.0.zip' \
+            --output "$RUNNER_TEMP/promptoptimizer-1.16.0.zip"
+          printf '%s  %s\n' 'd26d57d5698b3c4c7cb0adffbf1407fc21745784bf038d6a41c10eb7d7130159' "$RUNNER_TEMP/promptoptimizer-1.16.0.zip" | sha256sum --check --strict
+          node test_upgrade.mjs "$RUNNER_TEMP/promptoptimizer-1.16.0.zip" "dist/promptoptimizer-$version.zip"
+        timeout-minutes: 6
+
+      - name: Record validated package identity
+        id: package_identity
+        run: |
+          version="$(node -p 'require("./manifest.json").version')"
+          zip_name="promptoptimizer-$version.zip"
+          zip_sha256="$(sha256sum "dist/$zip_name" | cut -d ' ' -f 1)"
+          artifact_name="validated-promptoptimizer-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          printf 'zip_name=%s\nzip_sha256=%s\nartifact_name=%s\n' "$zip_name" "$zip_sha256" "$artifact_name" >> "$GITHUB_OUTPUT"
+          echo "Validated ZIP SHA-256: $zip_sha256"
+
+      - name: Upload validated ZIP
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ steps.package_identity.outputs.artifact_name }}
+          path: dist/${{ steps.package_identity.outputs.zip_name }}
+          if-no-files-found: error
+          archive: true
+          compression-level: 0
+
+  chrome-minimum:
+    name: Chrome 140 compatibility (synthetic fixtures)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "26"
+      - name: Install minimum supported Chrome for Testing
+        run: |
+          browser_url="$(curl --fail --silent --show-error --retry 3 \
+            https://googlechromelabs.github.io/chrome-for-testing/known-good-versions-with-downloads.json \
+            | node -e 'const {versions} = JSON.parse(require("node:fs").readFileSync(0, "utf8")); const matches = versions.filter(v => v.version.startsWith("140.") && v.downloads.chrome?.some(x => x.platform === "linux64")); const selected = matches.at(-1); if (!selected) throw Error("No Chrome 140 binary"); process.stdout.write(selected.downloads.chrome.find(x => x.platform === "linux64").url)')"
+          curl --fail --silent --show-error --retry 3 --location "$browser_url" --output "$RUNNER_TEMP/chrome-140.zip"
+          unzip -q "$RUNNER_TEMP/chrome-140.zip" -d "$RUNNER_TEMP"
+          browser="$RUNNER_TEMP/chrome-linux64/chrome"
+          "$browser" --version
+          "$browser" --version | grep -E '140\.'
+          printf 'BROWSER_PATH=%s\n' "$browser" >> "$GITHUB_ENV"
+      - name: Browser tests at the declared minimum version
+        run: node test_extension.js
+        timeout-minutes: 10
