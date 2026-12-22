@@ -20,7 +20,7 @@
     "@firebase/eslint-plugin-security-rules": "^0.0.2",
     "@types/express": "^5.0.6",
     "@types/node": "^26.6.12",
-    "esbuild": "^0.25.0",
+    "esbuild": "^0.28.2",
     "eslint": "^9.22.0",
     "typescript": "^5.8.2",
     "vite": "^6.2.0"
